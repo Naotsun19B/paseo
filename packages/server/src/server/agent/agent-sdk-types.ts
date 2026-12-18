@@ -853,6 +853,9 @@ export interface ProviderUsageEnvironment {
 }
 
 export interface AgentSession {
+  manageMcp?(
+    action: import("@getpaseo/protocol/messages").AgentMcpAction,
+  ): Promise<import("@getpaseo/protocol/messages").AgentMcpSnapshot>;
   /** Persist the session's current handle immediately after an interactive resume. */
   readonly persistenceUpdatedOnResume?: boolean;
   usageSession?(): AgentUsageSession | null;

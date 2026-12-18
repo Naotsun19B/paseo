@@ -176,6 +176,28 @@ afterEach(() => {
   sdkQueryFactory.mockReset();
 });
 
+test("agent MCP targets the existing Claude query without exposing its configuration", async () => {
+  const query = Object.assign(createBaseQueryMock(vi.fn(() => new Promise(() => {}))), {
+    mcpServerStatus: vi.fn(async () => [
+      { name: "one", status: "connected", config: { token: "secret" }, tools: [{ name: "read" }] },
+    ]),
+    reconnectMcpServer: vi.fn(),
+    toggleMcpServer: vi.fn(),
+  });
+  sdkQueryFactory.mockImplementation(() => query);
+  const session = await createSession();
+  try {
+    await session.setMode("auto");
+    const result = await session.manageMcp?.({ kind: "reconnect", name: "one" });
+    expect(query.reconnectMcpServer).toHaveBeenCalledWith("one");
+    expect(result?.servers).toEqual([{ name: "one", status: "connected", tools: ["read"] }]);
+    await session.manageMcp?.({ kind: "toggle", name: "one", enabled: false });
+    expect(query.toggleMcpServer).toHaveBeenCalledWith("one", false);
+  } finally {
+    await session.close();
+  }
+});
+
 test("exposes and applies auto permission mode", async () => {
   const queryMock = createBaseQueryMock(vi.fn(async () => ({ done: true, value: undefined })));
   sdkQueryFactory.mockImplementation(() => queryMock);

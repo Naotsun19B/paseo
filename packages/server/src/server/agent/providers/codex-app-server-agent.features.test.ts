@@ -173,6 +173,37 @@ async function createConnectedSession(
   return harness;
 }
 
+test("agent MCP reads only the requested Codex thread and server", async () => {
+  const status = vi.fn(() => ({
+    data: [{ name: "one", runtimeStatus: "connected", tools: { read: {} } }],
+  }));
+  const reload = vi.fn(() => ({}));
+  const appServer = createFakeCodexAppServer({
+    "mcpServerStatus/list": status,
+    "config/mcpServer/reload": reload,
+  });
+  const session = new CodexAppServerAgentSession(
+    { ...createConfig(), provider: CODEX_PROVIDER },
+    { sessionId: "thread-1" },
+    createTestLogger(),
+    async () => appServer.child,
+  );
+  try {
+    await session.connect();
+    await session.manageMcp({ kind: "list" });
+    expect(status).not.toHaveBeenCalled();
+    const result = await session.manageMcp({ kind: "status", name: "one" });
+    expect(status.mock.calls[0]).toContainEqual({ threadId: "thread-1", serverName: "one" });
+    expect(result.servers[0]?.tools).toEqual(["read"]);
+    expect(result.servers[0]?.status).toBe("connected");
+    await session.manageMcp({ kind: "reload" });
+    expect(reload).toHaveBeenCalledOnce();
+    await expect(session.manageMcp({ kind: "reconnect", name: "one" })).rejects.toThrow();
+  } finally {
+    await session.close();
+  }
+});
+
 describe("Codex MCP startup logging", () => {
   test("warns on failed startup without logging credentials even at trace level", async () => {
     const capture = createCapturedLogger();

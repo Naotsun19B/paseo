@@ -1972,6 +1972,53 @@ test("qualified parents preserve foreign identity without resolving an equal loc
   expect(localParent.address).toEqual({ serverId: "srv_sdk_test", agentId: "same-parent" });
 });
 
+test("agent MCP stops delivery when a view closes during an outstanding request", async () => {
+  const { client, ws } = await connectClient({ agentMcp: true });
+  try {
+    const events: unknown[] = [];
+    const stop = client.agents.ref("agent_sdk").watchMcp(
+      (snapshot) => events.push(snapshot),
+      (error) => events.push(error),
+    );
+    const request = parseSentSessionMessage(ws.sent.at(-1));
+    expect(request.type).toBe("agent_mcp_request");
+    stop();
+    ws.message(
+      sessionMessage({
+        type: "agent_mcp_response",
+        payload: { requestId: request.requestId, snapshot: { capabilities: [], servers: [] } },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(events).toEqual([]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("agent MCP returns only the matching daemon reply", async () => {
+  const { client, ws } = await connectClient({ agentMcp: true });
+  try {
+    const listing = client.agents.ref("agent_sdk").mcp({ kind: "list" });
+    const request = parseSentSessionMessage(ws.sent.at(-1));
+    expect(request).toMatchObject({
+      type: "agent_mcp_request",
+      agentId: "agent_sdk",
+      action: { kind: "list" },
+    });
+    const snapshot = { capabilities: [], servers: [] };
+    ws.message(
+      sessionMessage({
+        type: "agent_mcp_response",
+        payload: { requestId: request.requestId, snapshot },
+      }),
+    );
+    await expect(listing).resolves.toEqual(snapshot);
+  } finally {
+    await client.close();
+  }
+});
+
 test("agent reload reopens through the daemon RPC then returns the observed snapshot; refresh remains a read", async () => {
   const { client, ws } = await connectClient();
   try {

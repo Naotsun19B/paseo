@@ -502,6 +502,31 @@ The [public reference](../public-docs/plugins/reference.md#icons) owns the autho
 - The plugin compiler loads `.svg` imports as text, so `import icon from "./client/icon.svg"` is the
   markup string.
 
+## Inspect a loaded agent's MCP servers
+
+Use `const agent = paseo.agents.ref(agentId)` from a server handler. Call
+`await agent.mcp({ kind: "list" })` to read `servers` and `capabilities`. Check
+capabilities before offering an action. These operations require workspace write
+access. Missing sessions and older daemons reject the request. An unsupported
+provider returns empty capabilities. No operation loads an archived agent.
+
+Use `agent.watchMcp(onSnapshot, onError)` for an open view. It polls list every
+five seconds after the previous request finishes and delivers changed snapshots.
+Call the returned function when the view closes.
+
+- `{ kind: "status", name }` requests one server's status and available tool names.
+  A missing tools field means the inventory is unavailable. Codex list reflects
+  startup events observed for this thread. Named lookup uses that thread and
+  server to avoid starting separate connections.
+- Claude supports `{ kind: "reconnect", name }` and `{ kind: "toggle", name, enabled }`.
+  Toggling can persist a project preference. Confirm the scope with the user.
+- Codex supports `{ kind: "reload" }` to queue configuration refresh for loaded
+  threads on that app server. It returns no inventory. Unchanged servers may
+  stay connected. This is not a per-server reconnect.
+
+Changes require an idle agent. A lost response does not mean the action failed.
+Read the status before considering another request.
+
 ## Lifecycle hooks
 
 Server entries register async handlers with `server.addHook(name, handler)`, returning a cleanup

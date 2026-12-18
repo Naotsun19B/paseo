@@ -2316,6 +2316,46 @@ export const ImportAgentRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
+export const AgentMcpActionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("list") }),
+  z.object({ kind: z.literal("status"), name: z.string().min(1) }),
+  z.object({ kind: z.literal("reconnect"), name: z.string().min(1) }),
+  z.object({
+    kind: z.literal("toggle"),
+    name: z.string().min(1),
+    enabled: z.boolean(),
+  }),
+  z.object({ kind: z.literal("reload") }),
+]);
+export type AgentMcpAction = z.infer<typeof AgentMcpActionSchema>;
+
+export const AgentMcpSnapshotSchema = z.object({
+  capabilities: z.array(z.enum(["status", "reconnect", "toggle", "reload"])),
+  servers: z.array(
+    z.object({
+      name: z.string(),
+      status: z.enum(["connected", "pending", "failed", "disabled", "needs-auth", "unknown"]),
+      tools: z.array(z.string()).optional(),
+    }),
+  ),
+});
+export type AgentMcpSnapshot = z.infer<typeof AgentMcpSnapshotSchema>;
+
+export const AgentMcpRequestMessageSchema = z.object({
+  type: z.literal("agent_mcp_request"),
+  requestId: z.string(),
+  agentId: z.string(),
+  action: AgentMcpActionSchema,
+});
+
+export const AgentMcpResponseMessageSchema = z.object({
+  type: z.literal("agent_mcp_response"),
+  payload: z.object({
+    requestId: z.string(),
+    snapshot: AgentMcpSnapshotSchema,
+  }),
+});
+
 export const RefreshAgentRequestMessageSchema = z.object({
   type: z.literal("refresh_agent_request"),
   agentId: z.string(),
@@ -4207,6 +4247,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ResumeAgentRequestMessageSchema,
   ImportAgentRequestMessageSchema,
   RefreshAgentRequestMessageSchema,
+  AgentMcpRequestMessageSchema,
   CancelAgentRequestMessageSchema,
   ShutdownServerRequestMessageSchema,
   RestartServerRequestMessageSchema,
@@ -4725,6 +4766,7 @@ export const ServerInfoStatusPayloadSchema = z
         agentBackgroundWorkStop: z.boolean().optional(),
         // COMPAT(projectedSubagentTimeline): added after v0.8.0, remove gates after 2027-03-14; retain wire field.
         projectedSubagentTimeline: z.boolean().optional(),
+        agentMcp: z.boolean().optional(),
         wholeTurnTimeline: z.boolean().optional(),
         // COMPAT(providerSubagentNesting): added in v0.7, remove gate after 2027-03-04.
         providerSubagentNesting: z.boolean().optional(),
@@ -8728,6 +8770,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ArchiveWorkspaceResponseMessageSchema,
   FetchAgentResponseMessageSchema,
   FetchAgentTimelineResponseMessageSchema,
+  AgentMcpResponseMessageSchema,
   AgentTimelineReplacementMessageSchema,
   AgentTimelineRewindMessageSchema,
   AgentTimelineSearchResponseMessageSchema,

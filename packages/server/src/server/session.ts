@@ -4020,6 +4020,8 @@ export class Session {
         return this.handleResumeAgentRequest(msg);
       case "import_agent_request":
         return this.handleImportAgentRequest(msg);
+      case "agent_mcp_request":
+        return this.handleAgentMcp(msg);
       case "refresh_agent_request":
         return this.handleRefreshAgentRequest(msg);
       case "cancel_agent_request":
@@ -6314,6 +6316,41 @@ export class Session {
           timestamp: new Date(),
           type: "error",
           content: `Failed to import agent: ${message}`,
+        },
+      });
+    }
+  }
+
+  private async handleAgentMcp(
+    msg: Extract<SessionInboundMessage, { type: "agent_mcp_request" }>,
+  ): Promise<void> {
+    const { agentId, requestId, action } = msg;
+    try {
+      const agent = this.agentManager.getAgent(agentId);
+      if (!agent?.session) throw new Error("Agent session is not loaded");
+      if (action.kind !== "list" && action.kind !== "status" && agent.lifecycle !== "idle") {
+        throw new Error("MCP changes require an idle agent");
+      }
+      if (!agent.session.manageMcp && action.kind !== "list")
+        throw new Error("Unsupported MCP operation");
+      const snapshot = (await agent.session.manageMcp?.(action)) ?? {
+        capabilities: [],
+        servers: [],
+      };
+      if (this.agentManager.getAgent(agentId)?.session !== agent.session)
+        throw new Error("Agent session changed");
+      this.emit({
+        type: "agent_mcp_response",
+        payload: { requestId, snapshot },
+      });
+    } catch (error) {
+      this.emit({
+        type: "rpc_error",
+        payload: {
+          requestId,
+          requestType: msg.type,
+          code: "agent_mcp_failed",
+          error: getErrorMessage(error),
         },
       });
     }

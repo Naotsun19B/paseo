@@ -188,6 +188,35 @@ test("cancel_agent_request reports refusal only through its response", async () 
   ]);
 });
 
+test("agent MCP uses the loaded session and rejects mutations during a turn", async () => {
+  const agentId = "11111111-1111-4111-8111-111111111111";
+  const messages: SessionOutboundMessage[] = [];
+  const snapshot = {
+    capabilities: ["reconnect"],
+    servers: [{ name: "local", status: "connected" }],
+  };
+  const manageMcp = vi.fn(async () => snapshot);
+  const live = { id: agentId, lifecycle: "running", session: { manageMcp } };
+  const session = createSessionForTest({ messages, agentManager: { getAgent: vi.fn(() => live) } });
+  const request = { type: "agent_mcp_request", agentId, requestId: "inspect" } as const;
+  await session.handleMessage({ ...request, action: { kind: "list" } });
+  expect(messages.at(-1)).toMatchObject({
+    type: "agent_mcp_response",
+    payload: { requestId: "inspect", snapshot },
+  });
+  const action = { kind: "reconnect", name: "local" } as const;
+  await session.handleMessage({ ...request, requestId: "busy", action });
+  expect(messages.at(-1)).toMatchObject({ type: "rpc_error", payload: { requestId: "busy" } });
+  expect(manageMcp).toHaveBeenCalledTimes(1);
+  live.lifecycle = "idle";
+  await session.handleMessage({ ...request, requestId: "retry", action });
+  expect(manageMcp).toHaveBeenLastCalledWith(action);
+  expect(messages.at(-1)).toMatchObject({
+    type: "agent_mcp_response",
+    payload: { requestId: "retry", snapshot },
+  });
+});
+
 test("legacy cancel_agent_request reports refusal through the activity log", async () => {
   const agentId = "11111111-1111-4111-8111-111111111111";
   const messages: SessionOutboundMessage[] = [];

@@ -4591,6 +4591,31 @@ export class DaemonClientCore {
     return status.agent;
   }
 
+  async agentMcp(
+    agentId: string,
+    action: import("@getpaseo/protocol/messages").AgentMcpAction,
+  ): Promise<import("@getpaseo/protocol/messages").AgentMcpSnapshot> {
+    if (!this.lastServerInfoMessage?.features?.agentMcp) {
+      throw new Error("This daemon does not support agent MCP management");
+    }
+    const requestId = this.createRequestId();
+    const message = this.codec.parseInbound({
+      type: "agent_mcp_request",
+      agentId,
+      action,
+      requestId,
+    });
+    return this.sendRequest({
+      requestId,
+      message,
+      options: { skipQueue: true },
+      select: (msg) =>
+        msg.type === "agent_mcp_response" && msg.payload.requestId === requestId
+          ? msg.payload.snapshot
+          : null,
+    });
+  }
+
   async refreshAgent(agentId: string, requestId?: string): Promise<AgentRefreshedStatusPayload> {
     const resolvedRequestId = this.createRequestId(requestId);
     const message = this.codec.parseInbound({

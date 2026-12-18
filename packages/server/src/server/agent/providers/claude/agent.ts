@@ -3438,6 +3438,28 @@ class ClaudeAgentSession implements AgentSession {
     }
   }
 
+  async manageMcp(
+    action: import("@getpaseo/protocol/messages").AgentMcpAction,
+  ): Promise<import("@getpaseo/protocol/messages").AgentMcpSnapshot> {
+    const query = this.query;
+    if (!query) throw new Error("Claude session is not active");
+    if (action.kind === "reload") throw new Error("Claude does not support MCP config reload");
+    if (action.kind === "reconnect") await query.reconnectMcpServer(action.name);
+    if (action.kind === "toggle") await query.toggleMcpServer(action.name, action.enabled);
+    const servers = await query.mcpServerStatus();
+    // SDK status includes command arguments and HTTP credentials. Only expose public inventory.
+    return {
+      capabilities: ["status", "reconnect", "toggle"],
+      servers: servers
+        .filter((server) => action.kind !== "status" || server.name === action.name)
+        .map(({ name, status, tools }) => ({
+          name,
+          status,
+          tools: tools?.map((tool) => tool.name),
+        })),
+    };
+  }
+
   getPendingPermissions(): AgentPermissionRequest[] {
     return Array.from(this.pendingPermissions.values()).map((entry) => entry.request);
   }

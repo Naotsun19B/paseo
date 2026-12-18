@@ -544,6 +544,15 @@ export interface PaseoAgentHandle {
   readonly queue: PaseoAgentQueueHandle;
   current(): PaseoAgent | null;
   refresh(requestId?: string): Promise<PaseoAgentRefetchResult | null>;
+  /** Poll the loaded session while a view is open. Unsubscribe to stop. */
+  watchMcp(
+    listener: (snapshot: import("@getpaseo/protocol/messages").AgentMcpSnapshot) => void,
+    onError: (error: unknown) => void,
+  ): () => void;
+  /** Inspect or manage MCP on an already loaded provider session. */
+  mcp(
+    action: import("@getpaseo/protocol/messages").AgentMcpAction,
+  ): Promise<import("@getpaseo/protocol/messages").AgentMcpSnapshot>;
   /**
    * Reopens the provider session with current configuration, rerunning session-open hooks.
    * Interrupts a running turn and returns the refreshed snapshot.
@@ -1317,6 +1326,35 @@ function createAgentHandleFactory(
         const result = await daemonClient.fetchAgent({ agentId: id, requestId });
         current = result?.agent ?? null;
         return result;
+      },
+      mcp: (action) => daemonClient.agentMcp(id, action),
+      watchMcp: (listener, onError) => {
+        const subscription = own(() => {
+          let active = true;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          let previous: string | undefined;
+          const poll = async () => {
+            try {
+              const snapshot = await daemonClient.agentMcp(id, { kind: "list" });
+              const key = JSON.stringify(snapshot);
+              if (active && key !== previous) listener(snapshot);
+              previous = key;
+            } catch (error) {
+              previous = undefined;
+              if (active) onError(error);
+            } finally {
+              if (active) timer = setTimeout(poll, 5000);
+            }
+          };
+          void poll();
+          return {
+            release: async () => {
+              active = false;
+              clearTimeout(timer);
+            },
+          };
+        });
+        return () => void subscription.release();
       },
       reload: async (options) => {
         await daemonClient.refreshAgent(id, options?.requestId);

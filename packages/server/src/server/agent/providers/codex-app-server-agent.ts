@@ -4384,6 +4384,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   private retireDisconnectedClientState(): void {
+    this.mcpStartup.clear();
     this.client = null;
     this.connectionState = "disconnected";
     this.background.stop();
@@ -5596,6 +5597,70 @@ export class CodexAppServerAgentSession implements AgentSession {
     this.planModeEnabled = enabled;
     this.refreshResolvedCollaborationMode();
     this.cachedRuntimeInfo = null;
+  }
+
+  private readonly mcpStartup = new Map<string, Map<string, "connected" | "pending" | "failed">>();
+
+  async manageMcp(
+    action: import("@getpaseo/protocol/messages").AgentMcpAction,
+  ): Promise<import("@getpaseo/protocol/messages").AgentMcpSnapshot> {
+    const threadId = this.currentThreadId;
+    const client = this.client;
+    if (!threadId || !client || client.isDisposed()) throw new Error("Codex session is not active");
+    const capabilities: import("@getpaseo/protocol/messages").AgentMcpSnapshot["capabilities"] = [
+      "status",
+      "reload",
+    ];
+    const startup = this.mcpStartup.get(threadId);
+    switch (action.kind) {
+      case "list":
+        return {
+          capabilities,
+          servers: Array.from(startup ?? [], ([name, status]) => ({
+            name,
+            status,
+          })),
+        };
+      case "reload":
+        await client.request("config/mcpServer/reload");
+        return { capabilities, servers: [] };
+      case "status": {
+        // An unfiltered inventory request can launch separate server processes.
+        const result = await client.request("mcpServerStatus/list", {
+          threadId,
+          serverName: action.name,
+        });
+        const { data } = z
+          .object({
+            data: z.array(
+              z.object({
+                name: z.string(),
+                tools: z.record(z.string(), z.unknown()),
+                toolsError: z.string().nullish(),
+                runtimeStatus: z
+                  .enum(["connected", "failed", "disabled", "pending", "needs-auth", "unknown"])
+                  .catch("unknown")
+                  .optional(),
+              }),
+            ),
+          })
+          .parse(result);
+        return {
+          capabilities,
+          servers: data
+            .filter((row) => row.name === action.name)
+            .map((row) => ({
+              name: row.name,
+              tools: Object.keys(row.tools),
+              status: row.toolsError
+                ? "failed"
+                : (row.runtimeStatus ?? startup?.get(row.name) ?? "unknown"),
+            })),
+        };
+      }
+      default:
+        throw new Error("Codex does not support individual MCP changes");
+    }
   }
 
   getPendingPermissions(): AgentPermissionRequest[] {
@@ -8434,6 +8499,18 @@ export class CodexAppServerAgentSession implements AgentSession {
       return;
     }
     const { name, threadId, status, error, failureReason } = parsed.data;
+    if (threadId) {
+      const servers =
+        this.mcpStartup.get(threadId) ?? new Map<string, "connected" | "pending" | "failed">();
+      const states = {
+        ready: "connected",
+        starting: "pending",
+        failed: "failed",
+        cancelled: "failed",
+      } as const;
+      servers.set(name, states[status]);
+      this.mcpStartup.set(threadId, servers);
+    }
     const context = {
       agentId: this.agentId,
       provider: CODEX_PROVIDER,
